@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VAYA Trip Tracking</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+body{margin:0;font-family:sans-serif;background:#0A0A0F;color:#F0EFE8}
+#hdr{background:#12121A;padding:14px 18px;display:flex;align-items:center;gap:12px;border-bottom:1px solid rgba(255,255,255,0.08)}
+.logo{font-size:22px;font-weight:700}.logo b{color:#F5A623}
+.live{background:rgba(239,68,68,0.15);border:1px solid rgba(239,68,68,0.3);color:#EF4444;font-size:11px;font-weight:700;padding:3px 10px;border-radius:20px}
+#map{height:50vh}
+#info{padding:16px}
+.card{background:#12121A;border-radius:14px;padding:16px;margin-bottom:12px;border:1px solid rgba(255,255,255,0.08)}
+.ct{font-size:10px;font-weight:600;color:#5C5A65;text-transform:uppercase;margin-bottom:12px}
+.dr{display:flex;align-items:center;gap:12px}
+.av{width:44px;height:44px;border-radius:22px;background:rgba(245,166,35,0.15);display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:700;color:#F5A623}
+.dn{font-size:16px;font-weight:600}.ds{font-size:12px;color:#9896A0}
+.vr{display:flex;gap:8px;margin-top:12px}
+.vp{flex:1;background:#1A1A26;border-radius:8px;padding:10px;text-align:center}
+.vl{font-size:9px;color:#5C5A65;text-transform:uppercase;margin-bottom:4px}
+.vv{font-size:13px;font-weight:600}
+.rr{display:flex;align-items:flex-start;gap:10px;margin-bottom:10px}
+.rd{width:10px;height:10px;border-radius:50%;flex-shrink:0;margin-top:4px}
+.rt{font-size:13px;color:#9896A0;line-height:1.5}
+.er{display:flex;justify-content:space-between;align-items:center;padding-top:12px;border-top:1px solid rgba(255,255,255,0.08);margin-top:4px}
+.el{font-size:13px;color:#9896A0}.ev{font-size:18px;font-weight:700;color:#F5A623}
+#sb{text-align:center;padding:12px;font-size:12px;color:#5C5A65}
+.ok{color:#22C55E;font-weight:600}
+.pw{text-align:center;padding:16px;font-size:11px;color:#5C5A65}
+.pw b{color:#F5A623}
+</style>
+</head>
+<body>
+<div id="hdr">
+  <div class="logo">VA<b>YA</b></div>
+  <div class="live">LIVE</div>
+  <div style="flex:1"></div>
+  <div style="font-size:12px;color:#9896A0">Trip tracking</div>
+</div>
+<div id="map"></div>
+<div id="info"><div style="text-align:center;padding:40px;color:#5C5A65">Loading trip details...</div></div>
+<div id="sb"></div>
+<div class="pw">Powered by <b>VAYA</b> - Verified rides in South Africa</div>
+<script>
+var BASE = "https://mizixgirnncvkujycktn.supabase.co/functions/v1/trip-tracker";
+var token = new URLSearchParams(window.location.search).get("t");
+if (!token) { document.getElementById("info").innerHTML = "<div style='text-align:center;padding:40px;color:#EF4444'>Invalid tracking link</div>"; }
+var API = BASE + "?t=" + token + "&api=1";
+var map = L.map("map", {zoomControl:true, attributionControl:false});
+L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {maxZoom:19}).addTo(map);
+map.setView([-28.4793, 24.6727], 6);
+var dm = null, init = false;
+async function go() {
+  try {
+    var r = await fetch(API), d = await r.json();
+    if (d.error) { document.getElementById("info").innerHTML = "<p style='text-align:center;padding:40px;color:#5C5A65'>" + d.error + "</p>"; return; }
+    var b = d.booking, dr = d.driver, loc = d.location;
+    document.getElementById("sb").innerHTML = b.status === "completed" ? "<div class='ok'>Trip completed safely</div>" : "Updates every 5s - " + new Date().toLocaleTimeString();
+    if (!init && b.pickup_lat) {
+      map.setView([b.pickup_lat, b.pickup_lon], 13); init = true;
+      L.circleMarker([b.pickup_lat, b.pickup_lon], {radius:8, fillColor:"#22C55E", color:"#fff", weight:2, fillOpacity:1}).addTo(map);
+      if (b.dest_lat) L.circleMarker([b.dest_lat, b.dest_lon], {radius:8, fillColor:"#EF4444", color:"#fff", weight:2, fillOpacity:1}).addTo(map);
+    }
+    var eta = "Waiting for GPS...";
+    if (loc && loc.lat) {
+      if (!dm) dm = L.marker([loc.lat, loc.lon]).addTo(map); else dm.setLatLng([loc.lat, loc.lon]);
+      if (b.dest_lat) {
+        var R=6371, dlat=(b.dest_lat-loc.lat)*Math.PI/180, dlon=(b.dest_lon-loc.lon)*Math.PI/180;
+        var a=Math.sin(dlat/2)*Math.sin(dlat/2)+Math.cos(loc.lat*Math.PI/180)*Math.cos(b.dest_lat*Math.PI/180)*Math.sin(dlon/2)*Math.sin(dlon/2);
+        var mins=Math.round(R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a))/35*60);
+        eta = mins < 1 ? "Arriving now" : mins + " min";
+      }
+    }
+    if (dr) {
+      var h = "<div class='card'><div class='ct'>Driver</div><div class='dr'><div class='av'>" + dr.full_name.charAt(0) + "</div>";
+      h += "<div><div class='dn'>" + dr.full_name + "</div><div class='ds'>ID Verified VAYA Driver</div></div></div>";
+      h += "<div class='vr'><div class='vp'><div class='vl'>Vehicle</div><div class='vv'>" + (dr.vehicle_make||"-") + "</div></div>";
+      h += "<div class='vp'><div class='vl'>Plate</div><div class='vv'>" + (dr.vehicle_plate||"-") + "</div></div>";
+      h += "<div class='vp'><div class='vl'>Colour</div><div class='vv'>" + (dr.vehicle_colour||"-") + "</div></div></div></div>";
+      h += "<div class='card'><div class='ct'>Trip</div>";
+      h += "<div class='rr'><div class='rd' style='background:#22C55E'></div><div class='rt'>" + b.from_location + "</div></div>";
+      h += "<div class='rr'><div class='rd' style='background:#EF4444'></div><div class='rt'>" + b.to_location + "</div></div>";
+      h += "<div class='er'><div class='el'>Estimated arrival</div><div class='ev'>" + eta + "</div></div></div>";
+      document.getElementById("info").innerHTML = h;
+    }
+  } catch(e) { console.error(e); }
+}
+go(); setInterval(go, 5000);
+</script>
+</body>
+</html>
